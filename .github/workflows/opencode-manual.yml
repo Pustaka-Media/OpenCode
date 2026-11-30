@@ -1,0 +1,34 @@
+name: opencode-manual
+
+# Jalankan OpenCode secara manual / terjadwal dari tab Actions di GitHub.
+# Docs: https://opencode.ai/docs/github/
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Tugas untuk OpenCode"
+        required: true
+        type: string
+  # Contoh jadwal (jalan tiap Senin 09.00 UTC) — hapus komentar untuk mengaktifkan:
+  # schedule:
+  #   - cron: "0 9 * * 1"
+
+jobs:
+  opencode:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run OpenCode
+        uses: anomalyco/opencode/github@latest
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        with:
+          model: ${{ vars.OPENCODE_MODEL || 'anthropic/Claude-Sonnet-4-5' }}
+          prompt: ${{ inputs.prompt || 'Review the codebase for any TODO comments and create a summary. If you find issues worth addressing, open an issue to track them.' }}

@@ -1,0 +1,40 @@
+name: opencode
+
+# OpenCode berjalan di cloud (GitHub Actions runner), bukan di komputer lokal.
+# Trigger: tulis komentar berisi `/opencode` atau `/oc` pada Issue / PR.
+# Docs: https://opencode.ai/docs/github/
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+jobs:
+  opencode:
+    if: |
+      contains(github.event.comment.body, '/oc') ||
+      contains(github.event.comment.body, '/opencode')
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Run OpenCode
+        uses: anomalyco/opencode/github@latest
+        env:
+          # Tambahkan API key provider Anda di:
+          # Repo Settings > Secrets and variables > Actions > New repository secret
+          # Ganti nama secret di bawah ini sesuai provider yang dipakai
+          # (mis. OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, dsb.)
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        with:
+          # Format: provider/model. Bisa diganti tanpa edit file ini dengan
+          # membuat repository variable bernama OPENCODE_MODEL
+          # (Settings > Secrets and variables > Actions > Variables).
+          model: ${{ vars.OPENCODE_MODEL || 'anthropic/Claude-Sonnet-4-5' }}
