@@ -1,0 +1,219 @@
+name: OpenCode Server (Docker - untuk aplikasi HP)
+
+# Menjalankan image Docker resmi OpenCode di runner GitHub Actions,
+# lalu membukanya ke internet lewat Cloudflare Tunnel (quick tunnel).
+# Alamat https://....trycloudflare.com yang dihasilkan = "Alamat server"
+# yang dimasukkan di aplikasi OpenCode (Android/iOS):
+#   Server baru -> Masukkan server secara manual
+#   Nama pengguna : opencode
+#   Kata sandi    : isi Secret OPENCODE_PASSWORD Anda
+#
+# Server hidup selama job berjalan (maks ±6 jam, batas runner GitHub),
+# dan mati otomatis setelah durasi habis / job dibatalkan dari tab Actions.
+#
+# Secrets yang dipakai (Settings > Secrets and variables > Actions):
+#   OPENCODE_PASSWORD     (disarankan) password server; kalau kosong akan
+#                         dibuatkan otomatis dan disimpan di artifact job.
+#   ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_GENERATIVE_AI_API_KEY / ...
+#                         (opsional) API key provider model Anda.
+# Docs: https://opencode.ai/docs/cli/web/#docker
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: "Berapa menit server menyala (maks 330)"
+        required: true
+        default: "60"
+        type: number
+      image_tag:
+        description: "Tag image ghcr.io/anomalyco/opencode (kosongkan = rilis terbaru)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: opencode-server
+  cancel-in-progress: false
+
+jobs:
+  serve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Checkout repository (jadi /workspace di dalam container)
+        uses: actions/checkout@v6
+
+      - name: Siapkan password server
+        env:
+          SECRET_PASSWORD: ${{ secrets.OPENCODE_PASSWORD }}
+        run: |
+          if [ -n "$SECRET_PASSWORD" ]; then
+            echo "OPENCODE_PASSWORD=$SECRET_PASSWORD" >> "$GITHUB_ENV"
+            echo "GENERATED_PASSWORD=false" >> "$GITHUB_ENV"
+            echo "Memakai password dari Secret OPENCODE_PASSWORD."
+          else
+            PASS="$(openssl rand -hex 18)"
+            echo "::add-mask::$PASS"
+            echo "OPENCODE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+            echo "GENERATED_PASSWORD=true" >> "$GITHUB_ENV"
+            echo "::warning::Secret OPENCODE_PASSWORD belum dibuat - password dibuat otomatis dan disimpan di artifact 'opencode-server-info' pada job ini (hanya bisa diunduh setelah login GitHub). Untuk berikutnya, buat Secret OPENCODE_PASSWORD agar password tetap dan diketahui langsung."
+          fi
+
+      - name: Tentukan & unduh image Docker OpenCode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          TAG="$INPUT_TAG"
+          if [ -z "$TAG" ]; then
+            TAG="$(gh api repos/anomalyco/opencode/releases/latest --jq '.tag_name' | sed 's/^v//')"
+          fi
+          echo "Mencoba tag: $TAG"
+          if docker pull "ghcr.io/anomalyco/opencode:$TAG"; then
+            IMAGE="ghcr.io/anomalyco/opencode:$TAG"
+          elif docker pull "ghcr.io/anomalyco/opencode:v$TAG"; then
+            IMAGE="ghcr.io/anomalyco/opencode:v$TAG"
+          else
+            docker pull ghcr.io/anomalyco/opencode:latest
+            IMAGE="ghcr.io/anomalyco/opencode:latest"
+          fi
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "Image dipakai: $IMAGE"
+
+      - name: Jalankan OpenCode (Docker, mode serve)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
+        run: |
+          docker run -d --name opencode \
+            -p 4096:4096 \
+            -e OPENCODE_PASSWORD \
+            -e ANTHROPIC_API_KEY \
+            -e OPENAI_API_KEY \
+            -e GOOGLE_GENERATIVE_AI_API_KEY \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            "$IMAGE" serve --hostname 0.0.0.0 --port 4096
+
+      - name: Tunggu server sehat
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fs -u "opencode:$OPENCODE_PASSWORD" http://127.0.0.1:4096/api/info >/dev/null; then
+              echo "Server OpenCode sehat di port 4096."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::Server tidak merespons, log container:"
+          docker logs opencode || true
+          exit 1
+
+      - name: Install cloudflared
+        run: |
+          curl -fsSL -o cloudflared.deb \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i cloudflared.deb
+          cloudflared --version
+
+      - name: Buka Cloudflare Tunnel & ambil alamat publik
+        run: |
+          nohup cloudflared tunnel --url http://127.0.0.1:4096 --no-autoupdate \
+            > cloudflared.log 2>&1 &
+          URL=""
+          for i in $(seq 1 30); do
+            URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' cloudflared.log | head -1 || true)"
+            [ -n "$URL" ] && break
+            sleep 3
+          done
+          if [ -z "$URL" ]; then
+            echo "::error::Tunnel gagal dibuat, log cloudflared:"
+            cat cloudflared.log
+            exit 1
+          fi
+          echo "SERVER_URL=$URL" >> "$GITHUB_ENV"
+          {
+            echo "=================================================="
+            echo "  OPENCODE SERVER AKTIF - MASUKKAN DI APLIKASI HP"
+            echo "  Alamat server : $URL"
+            echo "  Nama pengguna : opencode"
+            echo "  Kata sandi    : Secret OPENCODE_PASSWORD Anda"
+            echo "                  (atau unduh artifact opencode-server-info)"
+            echo "=================================================="
+          } | tee server-banner.txt
+
+      - name: Umumkan alamat server (Job Summary + Issue + artifact)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "# 🟢 OpenCode Server aktif"
+            echo ""
+            echo "| Kolom di aplikasi | Isi |"
+            echo "| --- | --- |"
+            echo "| Alamat server | \`$SERVER_URL\` |"
+            echo "| Nama pengguna | \`opencode\` |"
+            echo "| Kata sandi | Secret \`OPENCODE_PASSWORD\` Anda (atau dari artifact job ini) |"
+            echo ""
+            echo "Di aplikasi: **Masukkan server secara manual → Hubungkan**."
+            echo "Server mati otomatis setelah durasi habis, atau batalkan job ini dari tab Actions."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "Alamat server : $SERVER_URL"
+            echo "Nama pengguna : opencode"
+            echo "Kata sandi    : $OPENCODE_PASSWORD"
+          } > opencode-server-info.txt
+
+          ISSUE_URL="$(gh issue create \
+            --title "🟢 OpenCode Server aktif ($(date -u '+%Y-%m-%d %H:%M UTC'))" \
+            --body "OpenCode (Docker di GitHub Actions) sedang menyala.
+
+          **Masukkan di aplikasi OpenCode di HP:**
+          - Alamat server: \`$SERVER_URL\`
+          - Nama pengguna: \`opencode\`
+          - Kata sandi: Secret \`OPENCODE_PASSWORD\` Anda (tidak ditulis di sini karena repo publik; jika tidak membuat secret, unduh artifact **opencode-server-info** dari job Actions yang sedang berjalan)
+
+          Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          Server mati otomatis setelah durasi yang dipilih habis. Issue ini ditutup otomatis saat server berhenti." 2>/dev/null || true)"
+          echo "ISSUE_URL=$ISSUE_URL" >> "$GITHUB_ENV"
+          echo "Issue pengumuman: $ISSUE_URL"
+
+      - name: Unggah info login (artifact, hanya terlihat setelah login GitHub)
+        uses: actions/upload-artifact@v4
+        with:
+          name: opencode-server-info
+          path: opencode-server-info.txt
+          retention-days: 1
+
+      - name: Jaga server tetap menyala
+        env:
+          DURATION: ${{ inputs.duration_minutes }}
+        run: |
+          MINUTES="$DURATION"
+          [ "$MINUTES" -gt 330 ] && MINUTES=330
+          echo "Server menyala selama $MINUTES menit. Batalkan job ini di tab Actions untuk mematikan lebih awal."
+          for i in $(seq 1 "$MINUTES"); do
+            if ! docker ps --format '{{.Names}}' | grep -qx opencode; then
+              echo "::error::Container OpenCode berhenti mendadak:"
+              docker logs opencode || true
+              exit 1
+            fi
+            echo "[$i/$MINUTES menit] $SERVER_URL masih aktif..."
+            sleep 60
+          done
+          echo "Durasi habis, server dimatikan."
+
+      - name: Tutup issue pengumuman
+        if: always() && env.ISSUE_URL != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NUMBER="${ISSUE_URL##*/}"
+          gh issue close "$NUMBER" \
+            --comment "🔴 OpenCode Server sudah berhenti (job Actions selesai/dibatalkan). Jalankan ulang workflow **OpenCode Server (Docker - untuk aplikasi HP)** dari tab Actions untuk menyalakan lagi." \
+            || true
