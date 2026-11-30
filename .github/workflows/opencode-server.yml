@@ -14,8 +14,10 @@ name: OpenCode Server (Docker - untuk aplikasi HP)
 # Secrets yang dipakai (Settings > Secrets and variables > Actions):
 #   OPENCODE_PASSWORD     (disarankan) password server; kalau kosong akan
 #                         dibuatkan otomatis dan disimpan di artifact job.
+#   OPENCODE_API_KEY      API key OpenCode Console (provider: opencode,
+#                         termasuk model gratis opencode/*-free).
 #   ANTHROPIC_API_KEY / OPENAI_API_KEY / GOOGLE_GENERATIVE_AI_API_KEY / ...
-#                         (opsional) API key provider model Anda.
+#                         (opsional) API key provider model lain.
 # Docs: https://opencode.ai/docs/cli/web/#docker
 
 on:
@@ -86,6 +88,7 @@ jobs:
 
       - name: Jalankan OpenCode (Docker, mode serve)
         env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
@@ -93,6 +96,7 @@ jobs:
           docker run -d --name opencode \
             -p 4096:4096 \
             -e OPENCODE_PASSWORD \
+            -e OPENCODE_API_KEY \
             -e ANTHROPIC_API_KEY \
             -e OPENAI_API_KEY \
             -e GOOGLE_GENERATIVE_AI_API_KEY \
