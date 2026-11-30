@@ -1,118 +1,112 @@
-# OpenCode di Cloud (GitHub)
+# OpenCode Cloud via GitHub Actions (Docker) 📱
 
-Ya, bisa. OpenCode **tidak perlu diinstall di komputer lokal** — ia bisa berjalan
-sepenuhnya di cloud GitHub. Repo ini sudah disiapkan dengan **dua cara resmi**:
+Repo ini menjalankan **[OpenCode](https://opencode.ai)** sepenuhnya di cloud
+**GitHub Actions** memakai **image Docker resmi** `ghcr.io/anomalyco/opencode` —
+**tanpa install apa pun di komputer/HP Anda**. Tujuannya: Anda bisa **ngobrol
+dengan OpenCode langsung dari aplikasi OpenCode di HP** (Android/iOS).
 
-| Cara | Berjalan di | Cocok untuk |
-| --- | --- | --- |
-| **A. GitHub Actions** | Runner GitHub Actions | Otomatis memperbaiki issue / membuat PR dari komentar |
-| **B. GitHub Codespaces** | VM Codespaces | Sesi interaktif (TUI / Web UI) dari browser, seperti VS Code online |
+Ada 2 workflow, keduanya murni GitHub Actions:
 
-> Catatan penting: GitHub **tidak bisa meng-host aplikasi web secara permanen gratis**
-> dari sebuah repo (GitHub Pages hanya untuk situs statis). Karena itu pola cloud
-> untuk agent seperti OpenCode adalah **Actions** (jalan saat dipicu) dan
-> **Codespaces** (jalan saat sesi dibuka) — bukan server 24/7. Untuk server 24/7,
-> jalankan Docker image `ghcr.io/anomalyco/opencode` di VPS/Fly.io/Railway/dsb.
-> (lihat [Opsi C](#opsi-c-server-247-docker-opsional)).
+| Workflow | Untuk apa |
+| --- | --- |
+| **OpenCode Server (Docker - untuk aplikasi HP)** | Server OpenCode yang menyala di runner GitHub dan bisa dihubungkan ke **aplikasi HP** |
+| **opencode** (`/opencode` di komentar) | Agent otomatis: membaca Issue/PR, membuat branch & Pull Request |
 
 ---
 
-## Cara A — GitHub Actions (rekomendasi, otomatis)
+## 📱 Cara 1 — Ngobrol dari aplikasi HP (workflow utama)
 
-OpenCode berjalan di runner GitHub setiap kali Anda menulis `/opencode` (atau `/oc`)
-di komentar Issue/PR. Ia bisa membaca issue, membuat branch, mengubah kode, dan
-membuka Pull Request. Referensi: https://opencode.ai/docs/github/
+Alurnya:
 
-File yang sudah dibuat: [`.github/workflows/opencode.yml`](.github/workflows/opencode.yml)
-(plus [`opencode-manual.yml`](.github/workflows/opencode-manual.yml) untuk menjalankan
-manual dari tab **Actions** / terjadwal via cron).
-
-### Langkah aktivasi (sekali saja)
-
-1. **Install GitHub App OpenCode** di repo ini:
-   https://github.com/apps/opencode-agent → *Install* → pilih repository ini.
-   *(Atau dari komputer yang sudah ada OpenCode: jalankan `opencode github install`.)*
-2. **Tambahkan API key sebagai Secret:**
-   Repo **Settings → Secrets and variables → Actions → New repository secret**
-   - Nama: `ANTHROPIC_API_KEY` (sesuai contoh workflow), isi dengan API key Anda.
-   - Ganti provider lain? Edit `env:` dan `model:` di workflow, mis.
-     `OPENAI_API_KEY` + `model: openai/gpt-5`, dst. Daftar provider: https://opencode.ai/docs/providers/
-   - Opsional: buat **Variable** `OPENCODE_MODEL` untuk mengganti model tanpa edit file.
-3. **Merge workflow ke branch default (`main`).** Workflow pemicu `issue_comment`
-   hanya aktif jika file-nya sudah ada di branch default — jadi langkah ini wajib.
-4. **Uji coba:** buat sebuah Issue, lalu tulis komentar:
-   ```
-   /opencode jelaskan issue ini dan buatkan rencana perbaikannya
-   ```
-   atau pada PR: `/oc perbaiki error ini`. Hasilnya muncul sebagai komentar,
-   branch baru, dan/atau PR.
-
-Keamanan: secara default workflow memakai OIDC (`id-token: write`) yang ditukar
-menjadi token GitHub App OpenCode, dan checkout bersifat read-only
-(`contents: read`, `persist-credentials: false`) — token tidak disimpan di runner.
-
----
-
-## Cara B — GitHub Codespaces (interaktif dari browser)
-
-File yang sudah dibuat: [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json)
-— saat Codespace dibuat, OpenCode otomatis terinstall
-(`curl -fsSL https://opencode.ai/v2/install | bash`).
-
-### Langkah pemakaian
-
-1. Di halaman repo GitHub: **Code → Codespaces → Create codespace on main**.
-2. Tunggu ±1–2 menit sampai terminal Codespace siap, lalu jalankan salah satu:
-   ```bash
-   opencode              # TUI interaktif di terminal browser
-   ```
-   atau mode Web UI:
-   ```bash
-   ./scripts/start-opencode-web.sh
-   ```
-   lalu buka tab **Ports** → klik alamat port **4096**. Web UI dilindungi password
-   (password tampil di log; atur sendiri lewat Codespaces Secret `OPENCODE_PASSWORD`).
-3. Hubungkan provider model: di dalam TUI ketik `/connect`, atau atur API key sebagai
-   **Codespaces Secret** (GitHub **Settings → Codespaces → Secrets**) mis.
-   `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
-
-Catatan: Codespace berhenti otomatis saat tidak dipakai (default ±30 menit) dan
-kuotanya mengikuti kuota Codespaces akun Anda — jadi ini "cloud saat sesi aktif",
-bukan server permanen.
-
----
-
-## Opsi C — Server 24/7 (Docker, opsional)
-
-Jika butuh OpenCode yang selalu online dan bisa diakses tim dari mana saja,
-jalankan image resmi di VPS / Fly.io / Railway / Render / dsb:
-
-```bash
-docker run -d --name opencode -p 4096:4096 \
-  -e OPENCODE_PASSWORD="password-panjang-rahasia" \
-  -e ANTHROPIC_API_KEY \
-  -v opencode-data:/root/.local/share/opencode \
-  -v opencode-config:/root/.config/opencode \
-  -v "$PWD":/workspace -w /workspace \
-  ghcr.io/anomalyco/opencode:<version> serve --hostname 0.0.0.0 --port 4096
+```
+Aplikasi HP ──► https://….trycloudflare.com ──► Cloudflare Tunnel ──► Docker OpenCode (GitHub Actions)
 ```
 
-Lalu connect dari lokal: `opencode --server https://alamat-server-anda:4096`
-Detail: https://opencode.ai/docs/cli/web/#docker
+Runner GitHub tidak punya alamat publik, jadi workflow membuka
+**Cloudflare Tunnel**; alamat `https://….trycloudflare.com` yang dihasilkan
+adalah alamat server untuk aplikasi Anda.
+
+### Persiapan (sekali saja)
+
+1. Merge PR setup ini ke branch `main` (workflow `workflow_dispatch`
+   hanya jalan dari branch default).
+2. Buat Secrets: repo **Settings → Secrets and variables → Actions → New repository secret**
+   - `OPENCODE_PASSWORD` — password server pilihan Anda sendiri *(disarankan; kalau
+     kosong, password dibuat otomatis dan disimpan di artifact job `opencode-server-info`)*.
+   - API key provider model (salah satu cukup), mis. `ANTHROPIC_API_KEY` atau
+     `OPENAI_API_KEY`. Tanpa API key pun server tetap menyala dan bisa memakai
+     model gratis OpenCode setelah `/connect` — tapi API key membuat pengalaman
+     jauh lebih baik. Daftar provider: https://opencode.ai/docs/providers/
+
+### Menyalakan server
+
+1. Buka tab **Actions** → pilih **“OpenCode Server (Docker - untuk aplikasi HP)”**
+   → **Run workflow** → isi durasi (default 60 menit, maks 330 menit) → **Run**.
+2. Tunggu ±1 menit. Buka **Issue baru berjudul “🟢 OpenCode Server aktif …”**
+   yang dibuat otomatis oleh workflow — di sana ada **Alamat server**
+   (`https://….trycloudflare.com`). Alamat yang sama juga tampil besar-besar
+   di log step *“Buka Cloudflare Tunnel”*.
+3. Di aplikasi OpenCode di HP:
+   - **Masukkan server secara manual** (seperti screenshot Anda)
+   - **Alamat server**: alamat `trycloudflare.com` di atas
+   - **Nama pengguna**: `opencode`
+   - **Kata sandi**: isi Secret `OPENCODE_PASSWORD` Anda
+   - Ketuk **Hubungkan** → mulai ngobrol dengan OpenCode! 🎉
+4. **Mematikan**: server mati sendiri setelah durasi habis, atau batalkan
+   run-nya dari tab Actions. Issue pengumuman otomatis ditutup.
+
+### Batasan (jujur, bawaan GitHub Actions)
+
+- ⏱️ **Maks ±6 jam per sesi** — itu batas runner GitHub, bukan OpenCode.
+  Habis? Tinggal **Run workflow** lagi (alamat tunnel akan berubah tiap run).
+- 💾 Sesi & file kerja hanya hidup selama job berjalan; workspace yang
+  diubah adalah hasil checkout repo pada run tersebut, dan perubahan
+  **tidak otomatis ter-commit** — minta OpenCode membuat branch/PR bila
+  hasil kerja perlu disimpan, atau gunakan Cara 2.
+- 🔀 Alamat `trycloudflare.com` acak & baru setiap run — wajar untuk
+  tunnel gratis tanpa akun.
+- Butuh server **permanen 24/7 beralamat tetap**? Itu di luar kemampuan
+  GitHub Actions — jalankan image yang sama di VPS/Fly.io/Railway:
+  https://opencode.ai/docs/cli/web/#docker
+
+File: [`.github/workflows/opencode-server.yml`](.github/workflows/opencode-server.yml)
 
 ---
 
-## Konfigurasi repo
+## 🤖 Cara 2 — Agent otomatis via komentar `/opencode`
+
+File: [`.github/workflows/opencode.yml`](.github/workflows/opencode.yml) —
+referensi resmi: https://opencode.ai/docs/github/
+
+1. Install GitHub App: https://github.com/apps/opencode-agent (pilih repo ini).
+2. Pastikan Secret `ANTHROPIC_API_KEY` (atau provider pilihan Anda) sudah dibuat,
+   dan workflow sudah ter-merge ke `main`.
+3. Tulis di komentar Issue/PR, mis:
+   ```
+   /opencode perbaiki bug ini dan buatkan PR-nya
+   ```
+   OpenCode berjalan di runner GitHub, mengerjakan tugasnya, lalu membalas /
+   membuat branch & Pull Request. Model bisa diganti tanpa edit file lewat
+   repository **Variable** `OPENCODE_MODEL` (format `provider/model`).
+
+---
+
+## Konfigurasi
 
 - [`opencode.json`](opencode.json) — konfigurasi OpenCode tingkat project
-  (schema: https://opencode.ai/config.json). Atur model default, permission,
-  custom agent/command, MCP server, dsb. di file ini.
-- Tanpa API key berbayar pun bisa mulai: OpenCode menyediakan model gratis &
-  OpenCode Go/Console — lihat https://opencode.ai/docs/console/
+  (model default, permission, agent/command custom, MCP server).
+  Skema: https://opencode.ai/config.json
+- Menjalankan Docker yang sama secara lokal (untuk pembanding):
+  ```bash
+  docker run -it --rm -p 4096:4096 \
+    -e OPENCODE_PASSWORD="password-anda" \
+    -v "$PWD":/workspace -w /workspace \
+    ghcr.io/anomalyco/opencode serve --hostname 0.0.0.0 --port 4096
+  ```
 
 ## Referensi
 
-- Dokumentasi: https://opencode.ai/docs/
+- Dokumentasi OpenCode: https://opencode.ai/docs/
+- Web server & Docker: https://opencode.ai/docs/cli/web/
 - Integrasi GitHub: https://opencode.ai/docs/github/
-- Web/server & Docker: https://opencode.ai/docs/cli/web/
-- Source OpenCode: https://github.com/anomalyco/opencode
+- Source: https://github.com/anomalyco/opencode
