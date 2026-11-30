@@ -28,13 +28,16 @@ jobs:
       - name: Run OpenCode
         uses: anomalyco/opencode/github@latest
         env:
-          # Tambahkan API key provider Anda di:
-          # Repo Settings > Secrets and variables > Actions > New repository secret
-          # Ganti nama secret di bawah ini sesuai provider yang dipakai
-          # (mis. OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, dsb.)
+          # API key dari OpenCode Console (provider: opencode).
+          # Tambahkan di: Repo Settings > Secrets and variables > Actions
+          # > New repository secret, dengan nama OPENCODE_API_KEY.
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          # Secret provider lain (opsional, bila ingin berganti provider):
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.GOOGLE_GENERATIVE_AI_API_KEY }}
         with:
           # Format: provider/model. Bisa diganti tanpa edit file ini dengan
           # membuat repository variable bernama OPENCODE_MODEL
           # (Settings > Secrets and variables > Actions > Variables).
-          model: ${{ vars.OPENCODE_MODEL || 'anthropic/Claude-Sonnet-4-5' }}
+          model: ${{ vars.OPENCODE_MODEL || 'opencode/deepseek-v4.1-flash-free' }}
